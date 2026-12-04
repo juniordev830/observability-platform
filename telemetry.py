@@ -304,7 +304,10 @@ class RollingWindow:
         percent = _number(percent)
         if not 0 <= percent <= 100:
             raise ValueError("percent must be between 0 and 100")
-        values = sorted(self.values())
+        return self._interpolated_percentile(sorted(self.values()), percent)
+
+    @staticmethod
+    def _interpolated_percentile(values: list[float], percent: float) -> float | None:
         if not values:
             return None
         position = (len(values) - 1) * percent / 100
@@ -314,10 +317,14 @@ class RollingWindow:
 
     def summary(self) -> dict:
         values = self.values()
-        return {"count": len(values), "total": sum(values),
-                "average": sum(values) / len(values) if values else None,
-                "p50": self.percentile(50), "p95": self.percentile(95),
-                "rate_per_second": len(values) / self.seconds}
+        count = len(values)
+        total = sum(values)
+        ordered = sorted(values)
+        return {"count": count, "total": total,
+                "average": total / count if count else None,
+                "p50": self._interpolated_percentile(ordered, 50),
+                "p95": self._interpolated_percentile(ordered, 95),
+                "rate_per_second": count / self.seconds}
 
 
 @dataclass(frozen=True)

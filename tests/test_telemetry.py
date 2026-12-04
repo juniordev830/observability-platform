@@ -251,6 +251,23 @@ class RollingWindowTests(unittest.TestCase):
         self.assertEqual(self.window.percentile(95), 2.9)
         self.assertAlmostEqual(self.window.rate(), 0.3)
 
+    def test_summary_uses_one_sample_at_the_expiry_boundary(self):
+        times = iter((0, 0, 10, 11, 12))
+        window = RollingWindow(10, clock=lambda: next(times))
+        window.add(20)
+        window.add(10)
+        self.assertEqual(window.summary(), {
+            "count": 2, "total": 30, "average": 15,
+            "p50": 15, "p95": 19.5, "rate_per_second": 0.2,
+        })
+        self.assertEqual(window.values(), [])
+
+    def test_summary_has_no_percentiles_when_empty(self):
+        self.assertEqual(self.window.summary(), {
+            "count": 0, "total": 0, "average": None,
+            "p50": None, "p95": None, "rate_per_second": 0.0,
+        })
+
     def test_expiry_removes_old_samples(self):
         self.window.add(10)
         self.clock.advance(11)
