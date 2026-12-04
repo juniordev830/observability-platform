@@ -81,6 +81,7 @@ events.append("deploy", "Serviço iniciado", {"environment": "local"})
 print(events.list(category="deploy", after=0, limit=20))
 ~~~
 
+Cada resumo calcula contagem, total, média, taxa e percentis da mesma amostra da janela.
 A janela descarta amostras antigas; o log preserva somente os eventos mais
 recentes, com IDs sequenciais para paginação. Tudo fica **em memória**.
 
