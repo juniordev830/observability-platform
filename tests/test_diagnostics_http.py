@@ -73,6 +73,33 @@ class DiagnosticsHttpTests(unittest.TestCase):
             _, data = read_json(base + "/incidents")
             self.assertEqual(data[0]["title"], "Demo outage")
 
+    def test_incidents_filters_compose_without_changing_the_unfiltered_list(self):
+        with running_server() as (server, base):
+            store = server.observability["incidents"]
+            first = store.create("Acompanhamento", "critical")
+            store.acknowledge(first["id"])
+            store.create("Pendente crítico", "critical")
+            store.create("Pendente leve", "info")
+            _, data = read_json(base + "/incidents?state=open&severity=critical")
+            self.assertEqual([item["title"] for item in data], ["Pendente crítico"])
+            _, all_items = read_json(base + "/incidents")
+            self.assertEqual(len(all_items), 3)
+            _, empty = read_json(base + "/incidents?state=resolved")
+            self.assertEqual(empty, [])
+            with urlopen(Request(base + "/incidents?state=resolved", method="HEAD"), timeout=3) as response:
+                self.assertEqual(response.headers["Content-Length"], "2")
+                self.assertEqual(response.read(), b"")
+
+    def test_incidents_rejects_invalid_filters(self):
+        with running_server() as (_, base):
+            for query in ("state=other", "severity=", "state=open&state=open", "unknown=1"):
+                with self.subTest(query=query):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(base + "/incidents?" + query, timeout=3)
+                    with error.exception as response:
+                        self.assertEqual(response.code, 400)
+                        self.assertEqual(json.loads(response.read()), {"error": "invalid incident filter"})
+
     def test_detailed_health_with_optional_failure_stays_healthy(self):
         health = HealthRegistry()
         health.register("cache", lambda: False, required=False)

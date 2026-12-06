@@ -30,7 +30,7 @@ Para testes automatizados, a porta 0 escolhe uma porta local livre.
 | GET/HEAD /health/details | 200 ou 503, JSON | Detalhes de checks e duração |
 | GET/HEAD /summary | 200, JSON | SLO, alertas, incidentes e métricas |
 | GET/HEAD /alerts | 200, JSON | Estado atual das regras de alerta |
-| GET/HEAD /incidents | 200, JSON | Incidentes locais |
+| GET/HEAD /incidents | 200 ou 400, JSON | Incidentes locais; filtros opcionais `state` e `severity` |
 | GET/HEAD /events | 200, JSON | Eventos auditáveis com paginação |
 
 A rota /events aceita category, after (cursor de sequência) e limit (1 a 500).
@@ -107,6 +107,10 @@ de sucesso/falha e calcula razão observada, orçamento de erros e burn rate.
 Sem tráfego, conformidade é desconhecida (null no JSON).
 
 ## Alertas e incidentes
+
+Na API local, `/incidents?state=open&severity=critical` lista apenas incidentes
+abertos e críticos. Estados: `open`, `acknowledged`, `resolved`. Gravidades:
+`info`, `warning`, `critical`. Sem filtros, a API retorna a lista completa.
 
 ~~~python
 from monitoring import AlertManager, AlertRule, IncidentStore
