@@ -96,7 +96,14 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
             if path == "/alerts":
                 return 200, "application/json", self._json(alerts.status())
             if path == "/incidents":
-                return 200, "application/json", self._json(incidents.list())
+                try:
+                    filters = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                    if set(filters) - {"state", "severity"} or any(len(values) != 1 for values in filters.values()):
+                        raise ValueError("invalid filters")
+                    items = incidents.list(**{key: values[0] for key, values in filters.items()})
+                except ValueError:
+                    return 400, "application/json", self._json({"error": "invalid incident filter"})
+                return 200, "application/json", self._json(items)
             if path == "/events":
                 try:
                     parameters = parse_qs(query, keep_blank_values=True, max_num_fields=3)
