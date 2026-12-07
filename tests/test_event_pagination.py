@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from telemetry import EventLog
+from telemetry import Event, EventLog
 
 
 class EventPaginationTests(unittest.TestCase):
@@ -21,6 +22,18 @@ class EventPaginationTests(unittest.TestCase):
         first = events.list(category='job', limit=2)
         second = events.list(category='job', after=first[-1]['sequence'], limit=2)
         self.assertEqual([item['sequence'] for item in first + second], [1, 3, 5, 7])
+
+    def test_only_selected_page_events_are_serialized(self):
+        events = EventLog(capacity=10)
+        for index in range(8):
+            events.append('job' if index % 2 == 0 else 'deploy', str(index))
+        original = Event.to_dict
+        with patch.object(Event, 'to_dict', autospec=True, side_effect=original) as serialized:
+            page = events.list(category='job', after=0, limit=2)
+            self.assertEqual([item['sequence'] for item in page], [1, 3])
+            self.assertEqual(serialized.call_count, 2)
+        page[0]['attributes']['temporary'] = 'caller only'
+        self.assertEqual(events.list(limit=1)[0]['attributes'], {})
 
     def test_append_result_cannot_mutate_history(self):
         events = EventLog()
