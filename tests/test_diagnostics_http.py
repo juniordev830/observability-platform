@@ -142,6 +142,30 @@ class DiagnosticsHttpTests(unittest.TestCase):
             self.assertIn('http_responses_total{method="GET",status="200"}', body)
             self.assertIn("http_request_duration_seconds_bucket", body)
 
+    def test_response_counters_include_the_current_scrape_on_first_read(self):
+        health = HealthRegistry()
+        health.register("database", lambda: False)
+        with running_server(health_checks=health) as (_, base):
+            for path, status in (("/missing", 404), ("/ready", 503)):
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(base + path, timeout=3)
+                with error.exception as response:
+                    self.assertEqual(response.code, status)
+            with urlopen(Request(base + "/health", method="HEAD"), timeout=3) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(), b"")
+            with urlopen(base + "/metrics", timeout=3) as response:
+                lines = response.read().decode().splitlines()
+            for line in (
+                'demo_responses_total{status="200"} 2',
+                'http_responses_total{method="GET",status="200"} 1',
+                'http_responses_total{method="HEAD",status="200"} 1',
+                'http_responses_total{method="GET",status="404"} 1',
+                'http_responses_total{method="GET",status="503"} 1',
+                'http_request_duration_seconds_count{method="GET"} 2',
+            ):
+                self.assertIn(line, lines)
+
     def test_slo_tracks_failed_readiness(self):
         health = HealthRegistry()
         health.register("database", lambda: False)
