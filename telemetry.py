@@ -381,10 +381,15 @@ class EventLog:
             limit = min(100, self.capacity)
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= self.capacity:
             raise ValueError("invalid event limit")
+        page: list[Event] = []
         with self._lock:
-            result = [event.to_dict() for event in self._events
-                      if event.sequence > after and (category is None or event.category == category)]
-            return result[:limit]
+            for event in self._events:
+                if event.sequence <= after or (category is not None and event.category != category):
+                    continue
+                page.append(event)
+                if len(page) == limit:
+                    break
+        return [event.to_dict() for event in page]
 
     def count(self) -> int:
         with self._lock:
