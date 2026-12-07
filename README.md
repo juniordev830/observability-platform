@@ -41,6 +41,10 @@ entrega após a remoção. Parâmetros inválidos retornam 400. Rotas desconheci
 As respostas têm Cache-Control: no-store e X-Content-Type-Options: nosniff.
 O método HEAD devolve os mesmos cabeçalhos, sem corpo.
 
+Os dois contadores de respostas HTTP em `/metrics` incluem a própria coleta
+(`demo_responses_total` por código e `http_responses_total` por método e código).
+A duração dessa coleta é registrada após gerar o relatório e só aparece em coletas posteriores.
+
 ## Biblioteca de métricas
 
 ~~~python

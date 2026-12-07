@@ -128,11 +128,13 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
             path = path_parts.path
             status, content_type, body = self._route(path, path_parts.query)
             metrics.observe(path, status)
-            if path == "/metrics":
-                body = (metrics.render() + registry.render()).encode("utf-8")
             method = "GET" if include_body else "HEAD"
             registry.increment("http_responses_total", labels={
                 "method": method, "status": str(status)})
+            if path == "/metrics":
+                # Both response counters include this scrape. Its duration is
+                # only observed after rendering, so it appears in later scrapes.
+                body = (metrics.render() + registry.render()).encode("utf-8")
             registry.observe("http_request_duration_seconds",
                              max(0.0, monotonic() - started), labels={"method": method})
             slo.record(status < 500)
