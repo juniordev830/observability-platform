@@ -37,7 +37,12 @@ A rota /events aceita category, after (cursor de sequência) e limit (1 a 500).
 Os eventos são retornados em ordem crescente de sequência, começando pelos mais
 antigos ainda retidos. Para a próxima página, use a última sequência recebida como
 `after`. A retenção pode remover eventos anteriores ao cursor; não há garantia de
-entrega após a remoção. Parâmetros inválidos retornam 400. Rotas desconhecidas retornam 404.
+entrega após a remoção. Em `/summary`, `event_retention` mostra a capacidade,
+a contagem retida e as sequências mais antiga (`oldest_sequence`) e mais recente
+(`latest_sequence`) ainda disponíveis. Se não houver eventos retidos, ambas são
+`null`. `events_retained` continua trazendo a mesma contagem. A faixa é um
+diagnóstico da coleta atual, não uma garantia para consultas futuras.
+Parâmetros inválidos retornam 400. Rotas desconhecidas retornam 404.
 As respostas têm Cache-Control: no-store e X-Content-Type-Options: nosniff.
 O método HEAD devolve os mesmos cabeçalhos, sem corpo.
 

@@ -395,6 +395,16 @@ class EventLog:
         with self._lock:
             return len(self._events)
 
+    def retention(self) -> dict[str, int | None]:
+        """Summarize the current sequence range without copying any event payload."""
+        with self._lock:
+            return {
+                "capacity": self.capacity,
+                "retained": len(self._events),
+                "oldest_sequence": self._events[0].sequence if self._events else None,
+                "latest_sequence": self._events[-1].sequence if self._events else None,
+            }
+
     def clear(self) -> None:
         with self._lock:
             self._events.clear()

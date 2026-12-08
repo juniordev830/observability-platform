@@ -85,12 +85,14 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 return (200 if report.healthy else 503, "application/json",
                         self._json(report.to_dict()))
             if path == "/summary":
+                retention = events.retention()
                 return 200, "application/json", self._json({
                     "uptime_seconds": max(0.0, monotonic() - metrics.started),
                     "slo": slo.snapshot().to_dict(),
                     "incidents": incidents.summary(),
                     "alerts": alerts.active(),
-                    "events_retained": events.count(),
+                    "events_retained": retention["retained"],
+                    "event_retention": retention,
                     "metrics": registry.snapshot(),
                 })
             if path == "/alerts":
