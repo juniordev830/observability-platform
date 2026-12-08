@@ -58,6 +58,20 @@ class DiagnosticsHttpTests(unittest.TestCase):
                         urlopen(base + "/events?" + query, timeout=3)
                     self.assertEqual(error.exception.code, 400)
 
+    def test_events_distinguishes_invalid_category_from_no_matches(self):
+        with running_server() as (server, base):
+            server.observability["events"].append("deploy.local", "Synthetic event")
+            _, present = read_json(base + "/events?category=deploy.local")
+            self.assertEqual([entry["message"] for entry in present], ["Synthetic event"])
+            _, absent = read_json(base + "/events?category=unknown")
+            self.assertEqual(absent, [])
+            for query in ("category", "category=", "category=Deploy.local"):
+                with self.subTest(query=query):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(base + "/events?" + query, timeout=3)
+                    with error.exception as response:
+                        self.assertEqual(response.code, 400)
+
     def test_alerts_endpoint_reflects_registered_rules(self):
         with running_server() as (server, base):
             alerts = server.observability["alerts"]

@@ -34,6 +34,9 @@ Para testes automatizados, a porta 0 escolhe uma porta local livre.
 | GET/HEAD /events | 200, JSON | Eventos auditáveis com paginação |
 
 A rota /events aceita category, after (cursor de sequência) e limit (1 a 500).
+A categoria segue a mesma sintaxe do registro de eventos: até 64 caracteres,
+começando com letra minúscula. Uma categoria inválida retorna 400; uma válida
+sem correspondências retorna a lista vazia.
 Os eventos são retornados em ordem crescente de sequência, começando pelos mais
 antigos ainda retidos. Para a próxima página, use a última sequência recebida como
 `after`. A retenção pode remover eventos anteriores ao cursor; não há garantia de

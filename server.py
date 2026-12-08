@@ -12,7 +12,7 @@ from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 from monitoring import AlertManager, HealthRegistry, IncidentStore, SLOTracker
-from telemetry import EventLog, MetricRegistry
+from telemetry import EventLog, MetricRegistry, validate_event_category
 
 
 class Metrics:
@@ -108,16 +108,21 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 return 200, "application/json", self._json(items)
             if path == "/events":
                 try:
-                    parameters = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+                    parameters = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
                 except ValueError:
                     return 400, "application/json", self._json({"error": "invalid query"})
                 allowed = {"category", "after", "limit"}
                 if set(parameters) - allowed or any(len(values) != 1 for values in parameters.values()):
                     return 400, "application/json", self._json({"error": "invalid query"})
+                category = parameters.get("category", [None])[0]
+                if category is not None:
+                    try:
+                        validate_event_category(category)
+                    except ValueError:
+                        return 400, "application/json", self._json({"error": "invalid event category"})
                 try:
                     after = int(parameters.get("after", ["0"])[0])
                     limit = int(parameters.get("limit", ["100"])[0])
-                    category = parameters.get("category", [None])[0]
                     items = events.list(category=category, after=after, limit=limit)
                 except (ValueError, TypeError):
                     return 400, "application/json", self._json({"error": "invalid pagination"})
