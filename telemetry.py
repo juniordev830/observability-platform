@@ -341,6 +341,11 @@ class Event:
                 "attributes": dict(self.attributes)}
 
 
+def validate_event_category(category: str) -> None:
+    if not isinstance(category, str) or not fullmatch(r"[a-z][a-z0-9_.-]{0,63}", category):
+        raise ValueError("invalid event category")
+
+
 class EventLog:
     """In-memory audit events with bounded retention and defensive copies."""
 
@@ -355,8 +360,7 @@ class EventLog:
 
     def append(self, category: str, message: str,
                attributes: Mapping[str, str] | None = None) -> Event:
-        if not isinstance(category, str) or not fullmatch(r"[a-z][a-z0-9_.-]{0,63}", category):
-            raise ValueError("invalid event category")
+        validate_event_category(category)
         if not isinstance(message, str) or not message.strip() or len(message) > 500:
             raise ValueError("invalid event message")
         attributes = {} if attributes is None else attributes
