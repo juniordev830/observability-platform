@@ -171,6 +171,11 @@ class SLOTracker:
             self._observations.clear()
 
 
+def _validate_alert_observation(value: float) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+        raise ValueError("alert observation must be finite")
+
+
 @dataclass(frozen=True)
 class AlertRule:
     name: str
@@ -196,8 +201,7 @@ class AlertRule:
             raise ValueError("invalid severity")
 
     def matches(self, value: float) -> bool:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
-            raise ValueError("alert observation must be finite")
+        _validate_alert_observation(value)
         if self.operator == ">":
             return value > self.threshold
         if self.operator == ">=":
@@ -302,10 +306,13 @@ class AlertManager:
         if not isinstance(observations, Mapping):
             raise TypeError("observations must be a mapping")
         with self._lock:
-            unknown = set(observations) - set(self._rules)
+            samples = tuple(observations.items())
+            unknown = {name for name, _ in samples} - self._rules.keys()
             if unknown:
                 raise KeyError(f"unknown alert rules: {sorted(unknown)}")
-            return {name: self.evaluate(name, value) for name, value in observations.items()}
+            for _, value in samples:
+                _validate_alert_observation(value)
+            return {name: self.evaluate(name, value) for name, value in samples}
 
     def status(self) -> dict[str, dict]:
         with self._lock:
