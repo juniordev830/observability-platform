@@ -144,6 +144,9 @@ print(incidents.summary())
 As regras suportam operadores de comparação, estados inactive, pending e firing,
 silenciamentos temporários e histórico de transições. Incidentes suportam criação,
 reconhecimento, notas e resolução, com validação de transições.
+Ao avaliar um lote com `alerts.evaluate_all({"latency_high": 0.8})`,
+uma regra desconhecida ou observação inválida rejeita o lote inteiro sem
+alterar o estado ou o histórico dos alertas.
 
 ## Integração com o servidor
 

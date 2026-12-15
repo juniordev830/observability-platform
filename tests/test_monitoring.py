@@ -338,6 +338,20 @@ class AlertManagerTests(unittest.TestCase):
         self.assertEqual(result["errors"], "firing")
         self.assertEqual(result["high_latency"], "inactive")
 
+    def test_evaluate_all_leaves_state_and_history_unchanged_on_invalid_sample(self):
+        self.alerts.register(AlertRule("errors", 0))
+        self.alerts.evaluate("high_latency", 0.8)
+        before = self.alerts.status()
+        history = self.alerts.history()
+        for invalid in (float("nan"), float("inf"), True, "0.8"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.alerts.evaluate_all({"errors": 2, "high_latency": invalid})
+            self.assertEqual(self.alerts.status(), before)
+            self.assertEqual(self.alerts.history(), history)
+        self.assertEqual(self.alerts.evaluate_all({"errors": 2, "high_latency": 0.1}),
+                         {"errors": "firing", "high_latency": "inactive"})
+        self.assertEqual(self.alerts.history()[-2]["sequence"], history[-1]["sequence"] + 1)
+
     def test_evaluate_all_rejects_unknown_rules(self):
         with self.assertRaises(KeyError):
             self.alerts.evaluate_all({"unknown": 5})
