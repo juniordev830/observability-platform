@@ -20,6 +20,60 @@ python server.py
 O servidor escuta **somente em 127.0.0.1:9091** por padrão.
 Para testes automatizados, a porta 0 escolhe uma porta local livre.
 
+### Primeiro diagnóstico: processo ativo, dependência indisponível
+
+Copie o bloco abaixo na raiz do projeto. Ele inicia uma instância isolada em
+loopback, com porta livre e uma dependência fictícia obrigatória em falha.
+Não é preciso executar `server.py` em outro terminal.
+
+~~~bash
+python - <<'PYTHON'
+import json
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+from monitoring import HealthRegistry
+from server import new_server
+
+checks = HealthRegistry()
+checks.register("dependencia_demo", lambda: False)
+with new_server(port=0, health_checks=checks) as server:
+    worker = Thread(target=server.serve_forever)
+    worker.start()
+    try:
+        for path in ("/health", "/ready", "/health/details"):
+            url = f"http://127.0.0.1:{server.server_port}{path}"
+            try:
+                response = urlopen(url, timeout=3)
+            except HTTPError as error:
+                response = error
+            with response:
+                result = json.load(response)
+                print(path, response.code)
+                if path == "/health/details":
+                    print("failed_required:", result["summary"]["failed_required"])
+                    print("failed_optional:", result["summary"]["failed_optional"])
+    finally:
+        server.shutdown()
+        worker.join()
+PYTHON
+~~~
+
+Resultado esperado:
+
+~~~text
+/health 200
+/ready 503
+/health/details 503
+failed_required: 1
+failed_optional: 0
+~~~
+
+O processo responde, mas não está pronto: uma verificação obrigatória falhou.
+Se esse único check for registrado com `required=False`, os três códigos serão
+200; o relatório ainda indicará `failed_optional: 1` no JSON de detalhes.
+
 ## Endpoints
 
 | Rota | Resposta | Observações |
