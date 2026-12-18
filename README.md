@@ -22,8 +22,10 @@ flowchart TD
     B("Métricas e eventos em memória<br/>telemetry.py")
     C("Saúde, SLO e incidentes<br/>monitoring.py")
     D("Respostas HTTP<br/>server.py")
-    A -->|"registra e consulta"| B
-    A -->|"avalia e consulta"| C
+    %% import-map:start
+    A -->|"importa"| C
+    A -->|"importa"| B
+    %% import-map:end
     B -->|"fornece métricas e eventos"| D
     C -->|"fornece diagnósticos"| D
   end
@@ -35,6 +37,12 @@ flowchart TD
 ```
 
 Código e referência: [`server.py`](server.py) · [`telemetry.py`](telemetry.py) · [`monitoring.py`](monitoring.py).
+
+As setas de importação são geradas a partir dos módulos Python da raiz. Use
+`python tools/update_architecture.py --check` para conferir, ou omita `--check`
+para atualizar somente as setas e os nós gerados. O GitHub Actions verifica mudanças
+na branch principal e oferece um patch; quando a política do repositório permitir,
+abre um PR de revisão sem gravar na branch principal.
 
 ## Executar
 
