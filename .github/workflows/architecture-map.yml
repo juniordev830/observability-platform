@@ -1,0 +1,86 @@
+name: Refresh architecture map
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.py'
+      - README.md
+      - tools/update_architecture.py
+      - .github/workflows/architecture-map.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-import-map-main
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Generate the map and check for changes
+        id: diagram
+        run: |
+          python tools/update_architecture.py
+          git diff --check
+          if git diff --quiet -- README.md; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Offer the README patch as an artifact
+        if: steps.diagram.outputs.changed == 'true'
+        run: git diff --binary -- README.md > architecture-map.patch
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.diagram.outputs.changed == 'true'
+        with:
+          name: architecture-map-patch
+          path: architecture-map.patch
+          retention-days: 7
+      - name: Open a review branch without writing to main
+        if: steps.diagram.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          gh auth setup-git
+          current="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'main advanced; a newer push will handle the diagram.'
+            exit 0
+          fi
+          branch="docs/architecture-map-${GITHUB_SHA:0:12}"
+          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --state open --json number --jq 'length')"
+          if [[ "$existing" != 0 ]]; then
+            echo 'A review is already open for this version.'
+            exit 0
+          fi
+          git switch -c "$branch"
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --only -m 'docs: atualizar mapa de arquitetura' -- README.md
+          remote_sha="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
+          if [[ -n "$remote_sha" ]]; then
+            git fetch --no-tags origin "refs/heads/$branch"
+            test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git rev-parse 'HEAD^{tree}')"
+            test "$(git rev-parse 'FETCH_HEAD^')" = "$GITHUB_SHA"
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title 'Atualizar o mapa de arquitetura' \
+            --body 'Mapa regenerado a partir do código da main. Revise o README e os checks antes de integrar.'
