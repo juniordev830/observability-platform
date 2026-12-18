@@ -9,6 +9,33 @@ métricas Prometheus, janelas deslizantes, SLOs, alertas, incidentes e diagnóst
 > **Escopo:** demonstração de engenharia de software e testes. Não é um produto
 > de monitoramento distribuído nem um substituto para Prometheus/Grafana.
 
+
+<!-- mapa-arquitetura: referencia-2026-12-17 -->
+## Mapa da arquitetura
+
+API e registradores locais, sem coletor externo.
+
+```mermaid
+flowchart TD
+  subgraph MAPA["Fluxo do projeto"]
+    A("Servidor HTTP local<br/>server.py")
+    B("Métricas e eventos em memória<br/>telemetry.py")
+    C("Saúde, SLO e incidentes<br/>monitoring.py")
+    D("Respostas HTTP<br/>server.py")
+    A -->|"registra e consulta"| B
+    A -->|"avalia e consulta"| C
+    B -->|"fornece métricas e eventos"| D
+    C -->|"fornece diagnósticos"| D
+  end
+  classDef componente fill:#f1f3ff,stroke:#8b80ad,color:#222440;
+  classDef resultado fill:#e6f4ea,stroke:#82a993,color:#20362b;
+  class A,B,C componente;
+  class D resultado;
+  style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642;
+```
+
+Código e referência: [`server.py`](server.py) · [`telemetry.py`](telemetry.py) · [`monitoring.py`](monitoring.py).
+
 ## Executar
 
 Requer Python 3.10 ou superior (CI: 3.12).
