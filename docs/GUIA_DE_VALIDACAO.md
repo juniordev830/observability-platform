@@ -47,3 +47,13 @@ Não expor métricas internas sem autenticação e segmentação de rede em uso 
 - [ ] Testes e exemplo documentados, quando aplicável.
 - [ ] Nenhum segredo ou dado de cliente adicionado.
 - [ ] Código revisado em branch, sem merge automático.
+
+### Fronteira HTTP local
+
+A suíte `test_diagnostics_http.py` verifica que o construtor rejeita hosts
+não locais sem abrir sockets, que `localhost` vincula 127.0.0.1, e que
+GET/HEAD com Host ausente, duplicado, não local ou porta divergente, URL
+absoluta, autoridade alternativa ou fragmento recebem HTTP 400 sem expor
+eventos sintéticos. O mesmo endpoint continua retornando os dados fictícios
+quando a autoridade é local e válida. Execute apenas em loopback. Essa
+proteção não autentica processos locais nem substitui controles operacionais.

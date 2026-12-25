@@ -2,7 +2,7 @@
 
 ## Objetivo e fluxo
 
-Verificações de saúde e exposição local de métricas. server.py recebe HTTP e usa monitoring.py para saúde. telemetry.py define operações, nomes e formatação de métricas.
+Verificações de saúde e exposição local de métricas. server.py vincula somente o loopback IPv4 e valida Host/porta e alvo local antes de acessar os diagnósticos GET/HEAD; usa monitoring.py para saúde. telemetry.py define operações, nomes e formatação de métricas.
 
 **Tecnologias identificadas** · Python.
 
@@ -13,7 +13,7 @@ Verificações de saúde e exposição local de métricas. server.py recebe HTTP
 | Caminho | Papel de leitura | Símbolos selecionados |
 | --- | --- | --- |
 | [monitoring.py](../monitoring.py) | Implementação | `CheckResult`, `CheckResult.to_dict`, `HealthReport`, `HealthReport.to_dict`, `HealthRegistry`, `HealthRegistry.register`, `HealthRegistry.unregister`, `HealthRegistry.names`, `HealthRegistry.evaluate` |
-| [server.py](../server.py) | Implementação | `Metrics`, `Metrics.observe`, `Metrics.render`, `new_server`, `Handler`, `Handler._json`, `Handler._route`, `Handler.respond`, `Handler.do_GET` |
+| [server.py](../server.py) | Implementação | `Metrics`, `Metrics.observe`, `Metrics.render`, `new_server`, `Handler._valid_local_request`, `Handler`, `Handler._json`, `Handler._route`, `Handler.respond`, `Handler.do_GET` |
 | [telemetry.py](../telemetry.py) | Implementação | `MetricError`, `validate_name`, `escape_label`, `_number`, `_format_number`, `MetricDefinition`, `MetricDefinition.__post_init__`, `MetricRegistry`, `MetricRegistry.register_counter` |
 
 ## Configuração e referências

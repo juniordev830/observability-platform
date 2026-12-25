@@ -3,6 +3,7 @@ import json
 import threading
 import unittest
 from contextlib import contextmanager
+from http.client import HTTPConnection
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs
@@ -31,6 +32,56 @@ def read_json(url, method="GET"):
 
 
 class DiagnosticsHttpTests(unittest.TestCase):
+
+    def test_nonlocal_bind_is_rejected_before_socket_creation(self):
+        for host in ("0.0.0.0", "", "::", "192.0.2.1", "example.invalid"):
+            with self.subTest(host=host), patch("server.ThreadingHTTPServer") as constructor:
+                with self.assertRaises(ValueError):
+                    new_server(host=host, port=0)
+                constructor.assert_not_called()
+
+    def test_local_authority_required_before_diagnostics(self):
+        with running_server() as (server, base):
+            server.observability["events"].append("demo", "SYNTHETIC PRIVATE EVENT")
+            port = server.server_port
+            local = f"127.0.0.1:{port}"
+            def get(target, hosts, method="GET"):
+                conn = HTTPConnection("127.0.0.1", port, timeout=3)
+                try:
+                    conn.putrequest(method, target, skip_host=True)
+                    for host in hosts:
+                        conn.putheader("Host", host)
+                    conn.endheaders()
+                    response = conn.getresponse()
+                    return response.status, response.getheader("Cache-Control"), response.read()
+                finally:
+                    conn.close()
+            for target, hosts in (
+                ("/events", ["fixture.invalid"]),
+                ("/events", [f"127.0.0.1:{1 if port != 1 else 2}"]),
+                ("/events", []),
+                ("/events", [local, "fixture.invalid"]),
+                ("http://fixture.invalid/events", [local]),
+                ("//fixture.invalid/events", [local]),
+                ("/events#fragment", [local]),
+            ):
+                with self.subTest(target=target, hosts=hosts):
+                    status, cache, body = get(target, hosts)
+                    self.assertEqual(status, 400)
+                    self.assertEqual(cache, "no-store")
+                    self.assertEqual(json.loads(body), {"error": "invalid local request"})
+                    self.assertNotIn(b"SYNTHETIC PRIVATE EVENT", body)
+            status, cache, body = get("/events", ["fixture.invalid"], "HEAD")
+            self.assertEqual((status, cache, body), (400, "no-store", b""))
+            for host in (local, f"LOCALHOST:{port}"):
+                status, cache, body = get("/events", [host])
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)[0]["message"], "SYNTHETIC PRIVATE EVENT")
+
+    def test_localhost_alias_binds_numeric_loopback(self):
+        with new_server(host="localhost", port=0) as server:
+            self.assertEqual(server.server_address[0], "127.0.0.1")
+
     def test_unfiltered_routes_do_not_parse_absent_query(self):
         # Python 3.10.22 rejects the empty string with strict_parsing=True.
         # Exercise that runtime behavior even when this test runs on 3.12.

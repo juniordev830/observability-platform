@@ -63,6 +63,10 @@ class Metrics:
 
 def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None = None):
     """Create a server. The caller owns serve_forever(), shutdown() and close()."""
+    if host not in ("127.0.0.1", "localhost"):
+        raise ValueError("server requires IPv4 loopback (127.0.0.1 or localhost)")
+    # A numeric bind avoids depending on local hostname resolution.
+    host = "127.0.0.1"
     metrics = Metrics()
     registry = MetricRegistry(max_series=64)
     registry.register_counter("http_responses_total", "HTTP responses by status",
@@ -140,11 +144,31 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 return 200, "application/json", self._json(items)
             return 404, "text/plain", b"Not found"
 
+        def _valid_local_request(self) -> bool:
+            # Validate the browser/request authority before accessing telemetry.
+            # Compare the raw origin-form target: BaseHTTPRequestHandler may
+            # normalize a leading double slash in self.path.
+            target = self.requestline.split()[1]
+            if (not target.startswith("/") or target.startswith("//") or
+                    "#" in target or any(not 33 <= ord(c) <= 126 for c in target)):
+                return False
+            hosts = self.headers.get_all("Host", [])
+            port = self.server.server_port
+            allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            if port == 80:
+                allowed.update(("127.0.0.1", "localhost"))
+            return len(hosts) == 1 and hosts[0].strip(" \t").lower() in allowed
+
         def respond(self, include_body: bool) -> None:
             started = monotonic()
-            path_parts = urlsplit(self.path)
-            path = path_parts.path
-            status, content_type, body = self._route(path, path_parts.query)
+            if self._valid_local_request():
+                path_parts = urlsplit(self.path)
+                path = path_parts.path
+                status, content_type, body = self._route(path, path_parts.query)
+            else:
+                path = "/other"
+                status, content_type, body = (400, "application/json",
+                                              self._json({"error": "invalid local request"}))
             metrics.observe(path, status)
             method = "GET" if include_body else "HEAD"
             registry.increment("http_responses_total", labels={
