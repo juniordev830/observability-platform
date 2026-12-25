@@ -1,9 +1,11 @@
 """HTTP integration coverage: compatibility, JSON diagnostics and isolation."""
 import json
+import socket
+from time import monotonic
 import threading
 import unittest
 from contextlib import contextmanager
-from http.client import HTTPConnection
+from http.client import HTTPConnection, RemoteDisconnected
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs
@@ -35,10 +37,60 @@ class DiagnosticsHttpTests(unittest.TestCase):
 
     def test_nonlocal_bind_is_rejected_before_socket_creation(self):
         for host in ("0.0.0.0", "", "::", "192.0.2.1", "example.invalid"):
-            with self.subTest(host=host), patch("server.ThreadingHTTPServer") as constructor:
+            with self.subTest(host=host), patch("server._LocalHTTPServer") as constructor:
                 with self.assertRaises(ValueError):
                     new_server(host=host, port=0)
                 constructor.assert_not_called()
+
+    def test_connection_budget_recovers_after_busy_callback(self):
+        entered = threading.Event()
+        release = threading.Event()
+        completed = threading.Event()
+        result = []
+        registry = HealthRegistry()
+
+        def slow_check():
+            entered.set()
+            return release.wait(3)
+
+        def ready(base):
+            try:
+                result.append(read_json(base + "/ready")[0].status)
+            finally:
+                completed.set()
+
+        registry.register("fixture", slow_check)
+        with patch("server._MAX_CONNECTIONS", 1), running_server(health_checks=registry) as (_, base):
+            worker = threading.Thread(target=ready, args=(base,), daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                with self.assertRaises((RemoteDisconnected, ConnectionResetError)):
+                    read_json(base + "/health")
+            finally:
+                release.set()
+                self.assertTrue(completed.wait(3))
+                worker.join(timeout=3)
+            self.assertEqual(result, [200])
+            self.assert_eventual_health(base)
+
+    def assert_eventual_health(self, base):
+        # A client can finish reading before the handler releases its slot.
+        deadline = monotonic() + 2
+        while monotonic() < deadline:
+            try:
+                self.assertEqual(read_json(base + "/health")[0].status, 200)
+                return
+            except (RemoteDisconnected, ConnectionResetError):
+                threading.Event().wait(0.01)
+        self.fail("connection slot was not released")
+
+    def test_idle_partial_request_releases_connection(self):
+        with patch("server._MAX_CONNECTIONS", 1), patch("server._SOCKET_TIMEOUT", 0.15), running_server() as (server, base):
+            with socket.create_connection(("127.0.0.1", server.server_port), timeout=2) as client:
+                client.sendall(b"GET /health HTTP/1.1\r\n")
+                self.assertEqual(client.recv(1), b"")
+            self.assert_eventual_health(base)
 
     def test_local_authority_required_before_diagnostics(self):
         with running_server() as (server, base):

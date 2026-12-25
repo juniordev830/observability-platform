@@ -18,7 +18,7 @@ API e registradores locais, sem coletor externo.
 ```mermaid
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
-    A("HTTP loopback · Host local<br/>server.py")
+    A("HTTP loopback · Host local<br/>até 32 conexões ativas · server.py")
     B("Métricas e eventos em memória<br/>telemetry.py")
     C("Saúde, SLO e incidentes<br/>monitoring.py")
     D("Respostas HTTP<br/>server.py")
@@ -314,7 +314,11 @@ uma versão comercial publicada. O README descreve o escopo demonstrativo.
   de autoridade não local. Não é autenticação: processos locais ainda podem
   acessar o serviço, e proxies/túneis podem contornar a fronteira de rede.
   Faltam autenticação, TLS, limitação de taxa e isolamento operacional.
-  O servidor também não limita a quantidade de threads concorrentes.
+  O servidor local limita a 32 conexões em processamento simultâneo;
+  conexões excedentes são encerradas antes de interpretar HTTP. Cada socket
+  possui timeout de inatividade de 5 segundos. O limite não é uma quota
+  por cliente, não implica resposta HTTP 503 e não garante tempo máximo
+  de requisição (callbacks lentos e fluxos de dados contínuos podem ocupar slots).
 - Não armazene segredos ou dados pessoais em labels, mensagens ou incidentes.
 - Os armazenamentos são locais, limitados e voláteis; reiniciar perde o estado.
 - Health checks são síncronos; callbacks lentos podem atrasar a resposta.
