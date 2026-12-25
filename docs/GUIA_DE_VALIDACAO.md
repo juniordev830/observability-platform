@@ -57,3 +57,12 @@ absoluta, autoridade alternativa ou fragmento recebem HTTP 400 sem expor
 eventos sintéticos. O mesmo endpoint continua retornando os dados fictícios
 quando a autoridade é local e válida. Execute apenas em loopback. Essa
 proteção não autentica processos locais nem substitui controles operacionais.
+
+### Limite de conexões locais
+
+Os testes exercitam a saturação com um slot e callback fictício bloqueado,
+confirmam que uma conexão excedente é encerrada, liberam o callback e
+verificam a recuperação de GET /health. Outra regressão envia cabeçalho
+incompleto a um socket local com timeout reduzido e confirma fechamento
+e recuperação. Os defaults são 32 conexões em processamento e 5 segundos
+de inatividade no socket; não são limites de duração de callbacks nem SLA.

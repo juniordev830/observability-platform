@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
@@ -59,6 +59,44 @@ class Metrics:
                   "# TYPE demo_uptime_seconds gauge",
                   f"demo_uptime_seconds {monotonic()-self.started:.3f}"]
         return "\n".join(lines) + "\n"
+
+
+_MAX_CONNECTIONS = 32
+_SOCKET_TIMEOUT = 5.0
+
+
+class _LocalHTTPServer(ThreadingHTTPServer):
+    """Bound active handlers and close excess connections before spawning."""
+
+    def __init__(self, address, handler):
+        self._slots = BoundedSemaphore(_MAX_CONNECTIONS)
+        super().__init__(address, handler)
+
+    def get_request(self):
+        request, address = super().get_request()
+        try:
+            request.settimeout(_SOCKET_TIMEOUT)
+        except OSError:
+            request.close()
+            raise
+        return request, address
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            # No request has been parsed yet; do not write an HTTP response.
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None = None):
@@ -198,7 +236,7 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
         def log_message(self, format, *args):
             pass  # Avoid logging potentially sensitive paths by default.
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = _LocalHTTPServer((host, port), Handler)
     server.observability = observability
     return server
 

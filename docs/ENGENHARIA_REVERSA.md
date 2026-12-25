@@ -2,7 +2,7 @@
 
 ## Objetivo e fluxo
 
-Verificações de saúde e exposição local de métricas. server.py vincula somente o loopback IPv4 e valida Host/porta e alvo local antes de acessar os diagnósticos GET/HEAD; usa monitoring.py para saúde. telemetry.py define operações, nomes e formatação de métricas.
+Verificações de saúde e exposição local de métricas. server.py vincula somente o loopback IPv4 e valida Host/porta e alvo local antes de acessar os diagnósticos GET/HEAD; usa monitoring.py para saúde. O servidor limita conexões em processamento a 32, encerra excedentes antes do parsing HTTP e aplica timeout de socket de 5 segundos; o finally da thread libera o slot inclusive após erro. telemetry.py define operações, nomes e formatação de métricas.
 
 **Tecnologias identificadas** · Python.
 
