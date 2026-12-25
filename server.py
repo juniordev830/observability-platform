@@ -15,6 +15,17 @@ from monitoring import AlertManager, HealthRegistry, IncidentStore, SLOTracker
 from telemetry import EventLog, MetricRegistry, validate_event_category
 
 
+def _parse_query(query: str, max_fields: int) -> dict[str, list[str]]:
+    """An absent query has no filters; validate actual fields strictly.
+
+    Some supported Python versions reject an empty string in strict mode.
+    """
+    if not query:
+        return {}
+    return parse_qs(query, keep_blank_values=True, strict_parsing=True,
+                    max_num_fields=max_fields)
+
+
 class Metrics:
     """Preserves the original demo counters and uptime exposition format."""
 
@@ -99,7 +110,7 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 return 200, "application/json", self._json(alerts.status())
             if path == "/incidents":
                 try:
-                    filters = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+                    filters = _parse_query(query, max_fields=2)
                     if set(filters) - {"state", "severity"} or any(len(values) != 1 for values in filters.values()):
                         raise ValueError("invalid filters")
                     items = incidents.list(**{key: values[0] for key, values in filters.items()})
@@ -108,7 +119,7 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 return 200, "application/json", self._json(items)
             if path == "/events":
                 try:
-                    parameters = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    parameters = _parse_query(query, max_fields=3)
                 except ValueError:
                     return 400, "application/json", self._json({"error": "invalid query"})
                 allowed = {"category", "after", "limit"}

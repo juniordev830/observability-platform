@@ -8,7 +8,8 @@ from __future__ import annotations
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
-from math import isfinite
+from fractions import Fraction
+from math import fsum, isfinite
 from re import fullmatch
 from threading import RLock
 from time import monotonic, time
@@ -49,7 +50,11 @@ def _number(value: float | int, *, nonnegative: bool = False) -> float:
 
 
 def _format_number(value: float) -> str:
-    return str(int(value)) if value.is_integer() else format(value, ".12g")
+    # Distinct representable bounds must never serialize to the same label.
+    # repr uses shortest round-trip precision; keep integral labels unchanged.
+    if isinstance(value, int) or value.is_integer():
+        return str(int(value))
+    return repr(value)
 
 
 @dataclass(frozen=True)
@@ -290,15 +295,27 @@ class RollingWindow:
     def count(self) -> int:
         return len(self.values())
 
+    @staticmethod
+    def _finite_total(values: list[float]) -> float:
+        try:
+            return _number(fsum(values))
+        except OverflowError:
+            # fsum can overflow an intermediate partial sum even if later
+            # opposing samples cancel it. Use exact arithmetic on this rare path.
+            try:
+                return _number(float(sum(map(Fraction, values))))
+            except OverflowError as exc:
+                raise MetricError("window total exceeds finite float range") from exc
+
     def total(self) -> float:
-        return sum(self.values())
+        return self._finite_total(self.values())
 
     def average(self) -> float | None:
         values = self.values()
-        return sum(values) / len(values) if values else None
+        return self._finite_total(values) / len(values) if values else None
 
     def rate(self) -> float:
-        return self.count() / self.seconds
+        return _number(self.count() / self.seconds)
 
     def percentile(self, percent: float) -> float | None:
         percent = _number(percent)
@@ -313,18 +330,25 @@ class RollingWindow:
         position = (len(values) - 1) * percent / 100
         lower = int(position)
         upper = min(lower + 1, len(values) - 1)
-        return values[lower] + (values[upper] - values[lower]) * (position - lower)
+        left, right = values[lower], values[upper]
+        weight = position - lower
+        if weight == 0 or left == right:
+            return left
+        # Opposite signs can overflow the difference despite a finite result.
+        if left < 0 < right:
+            return left * (1 - weight) + right * weight
+        return left + (right - left) * weight
 
     def summary(self) -> dict:
         values = self.values()
         count = len(values)
-        total = sum(values)
+        total = self._finite_total(values)
         ordered = sorted(values)
         return {"count": count, "total": total,
                 "average": total / count if count else None,
                 "p50": self._interpolated_percentile(ordered, 50),
                 "p95": self._interpolated_percentile(ordered, 95),
-                "rate_per_second": count / self.seconds}
+                "rate_per_second": _number(count / self.seconds)}
 
 
 @dataclass(frozen=True)

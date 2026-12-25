@@ -3,7 +3,9 @@ import json
 import threading
 import unittest
 from contextlib import contextmanager
+from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs
 from urllib.request import Request, urlopen
 
 from monitoring import AlertRule, HealthRegistry
@@ -29,6 +31,31 @@ def read_json(url, method="GET"):
 
 
 class DiagnosticsHttpTests(unittest.TestCase):
+    def test_unfiltered_routes_do_not_parse_absent_query(self):
+        # Python 3.10.22 rejects the empty string with strict_parsing=True.
+        # Exercise that runtime behavior even when this test runs on 3.12.
+        def strict_parse(query, **kwargs):
+            if not query and kwargs.get("strict_parsing"):
+                raise ValueError("empty field")
+            return parse_qs(query, **kwargs)
+
+        with patch("server.parse_qs", side_effect=strict_parse), running_server() as (server, base):
+            server.observability["events"].append("demo", "Synthetic event")
+            server.observability["incidents"].create("Synthetic incident")
+            for path in ("/events", "/incidents"):
+                with self.subTest(path=path):
+                    response, data = read_json(base + path)
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(len(data), 1)
+                    with urlopen(Request(base + path, method="HEAD"), timeout=3) as head:
+                        self.assertEqual(head.status, 200)
+                        self.assertEqual(head.headers["Content-Length"], response.headers["Content-Length"])
+                        self.assertEqual(head.read(), b"")
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(base + path + "?invalid", timeout=3)
+                    with error.exception as rejected:
+                        self.assertEqual(rejected.status, 400)
+
     def test_summary_contains_slo_and_telemetry(self):
         with running_server() as (server, base):
             response, data = read_json(base + "/summary")
