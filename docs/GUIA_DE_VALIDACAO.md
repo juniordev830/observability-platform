@@ -2,11 +2,11 @@
 
 ## Escopo existente
 
-Servidor Python local com endpoints de saúde, prontidão e métricas Prometheus da própria aplicação.
+Servidor Python local com endpoints de saúde, prontidão e métricas Prometheus da própria aplicação, diagnósticos JSON, alertas, eventos e incidentes em memória. Não há coletor remoto ou armazenamento durável.
 
 ## Código e testes
 
-`server.py`, `tests/test_server.py`, `tests/test_readiness.py`.
+`server.py`, `telemetry.py`, `monitoring.py`, `tests/test_server.py`, `tests/test_readiness.py`, `tests/test_metric_precision.py`.
 
 ## Reprodução local
 
@@ -17,6 +17,25 @@ Ao alterar funcionalidade, registrar no PR os comandos executados e os resultado
 ## Cenários a incluir na regressão
 
 Testar GET/HEAD em prontidão, contagem de requisições, cliente que desconecta e concorrência em leitura de métricas.
+
+## Benchmark de leitura local (25/12/2026)
+
+Python 3.12.16, Linux x86_64, servidor em loopback com 500 eventos e 1.000
+incidentes fictícios, 1 aquecimento e 20 requisições sequenciais por rota.
+Tempo medido no cliente com leitura integral da resposta HTTP.
+
+| Rota | p50 (ms) | p95 (ms) |
+| --- | ---: | ---: |
+| /health | 0,638 | 0,797 |
+| /metrics | 0,688 | 0,813 |
+| /summary | 0,842 | 0,957 |
+| /events?limit=100 | 0,828 | 0,995 |
+| /incidents | 2,875 | 3,149 |
+
+Uma consulta completa de incidentes transferiu 165.480 bytes. Esse cenário não
+é teste de carga concorrente nem de rede remota; não define SLA e o resultado
+depende do ambiente. Os testes verificam o limite de séries, retenção, estados
+e concorrência atômica dos contadores. As amostras de negócio são fictícias.
 
 ## Riscos e evolução
 

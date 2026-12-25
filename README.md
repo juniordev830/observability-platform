@@ -161,7 +161,9 @@ print(registry.snapshot())
 
 O registro exige nomes Prometheus válidos, conjuntos de labels exatos e valores
 finitos. Séries têm limite configurável para impedir crescimento ilimitado.
-Histogramas geram buckets cumulativos, soma e contagem. Operações são protegidas
+Histogramas geram buckets cumulativos, soma e contagem. A exportação conserva
+a precisão de ida e volta dos números e não arredonda fronteiras distintas
+para um mesmo rótulo `le`. Operações são protegidas
 por RLock; snapshots são cópias independentes.
 Acúmulos que excedam a faixa de números finitos são rejeitados com `MetricError`
 antes de alterar o valor anterior. Em histogramas, a rejeição também preserva
@@ -183,6 +185,10 @@ print(events.list(category="deploy", after=0, limit=20))
 ~~~
 
 Cada resumo calcula contagem, total, média, taxa e percentis da mesma amostra da janela.
+Interpolações entre valores finitos de sinais opostos evitam overflow da
+diferença. Se a soma ou taxa não puder ser calculada como número finito,
+a consulta lança `MetricError` (não devolve `Infinity`/`NaN`), sem descartar
+as amostras por causa desse erro.
 A janela descarta amostras antigas; o log preserva somente os eventos mais
 recentes, com IDs sequenciais para paginação. Tudo fica **em memória**.
 
@@ -266,6 +272,29 @@ Os testes incluem compatibilidade de /health, /ready, /metrics, HEAD,
 erros HTTP, contadores concorrentes, labels escapadas, cardinalidade, histogramas,
 percentis, retenção de eventos, falhas de dependências, SLOs, silenciamento,
 máquina de estados de alertas e ciclo de vida de incidentes.
+
+## Pacote de demonstração local (0.1.0)
+
+Para validar uma cópia independente do Git, execute na raiz:
+
+~~~bash
+python tools/package_source.py
+python -m zipfile -e dist/observability-platform-0.1.0-source.zip /tmp/obs-demo
+cd /tmp/obs-demo
+python -m unittest discover -s tests -v
+python tools/update_architecture.py --check
+python server.py
+~~~
+
+O pacote contém apenas fontes, documentação e testes explicitamente listados,
+sem caches, dados coletados, executáveis ou dependências externas. Dois builds
+dos mesmos arquivos têm o mesmo conteúdo binário; o destino deve ser novo.
+Para voltar à versão anterior, use uma cópia limpa do commit correspondente
+e reinicie a instância local; o estado em memória não migra.
+
+Não há licença de software declarada no repositório. O pacote serve à validação
+privada pelo mantenedor; não concede direitos de redistribuição nem constitui
+uma versão comercial publicada. O README descreve o escopo demonstrativo.
 
 ## Segurança, limites e evolução
 
