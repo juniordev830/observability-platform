@@ -18,7 +18,7 @@ API e registradores locais, sem coletor externo.
 ```mermaid
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
-    A("Servidor HTTP local<br/>server.py")
+    A("HTTP loopback · Host local<br/>server.py")
     B("Métricas e eventos em memória<br/>telemetry.py")
     C("Saúde, SLO e incidentes<br/>monitoring.py")
     D("Respostas HTTP<br/>server.py")
@@ -53,7 +53,18 @@ python server.py
 ~~~
 
 O servidor escuta **somente em 127.0.0.1:9091** por padrão.
-Para testes automatizados, a porta 0 escolhe uma porta local livre.
+`new_server` aceita apenas os hosts `127.0.0.1` e `localhost`, ambos
+vinculados ao IPv4 numérico de loopback. Para testes automatizados, a
+porta 0 escolhe uma porta local livre. Não use endereços de todas as interfaces.
+
+GET e HEAD exigem um único cabeçalho `Host` local, com a porta efetiva
+do servidor (por exemplo, `127.0.0.1:9091` ou `localhost:9091`).
+Na porta padrão HTTP 80, o número é opcional. O alvo deve ser um caminho
+local em formato de origem (`/events?limit=10`), não uma URL absoluta,
+autoridade alternativa ou fragmento. A rejeição retorna HTTP 400 com
+mensagem genérica e sem consultar diagnósticos; HEAD não inclui corpo.
+Clientes que configuravam host não local, enviavam HTTP sem Host ou
+utilizavam proxies anteriormente precisam adaptar o uso.
 
 ### Primeiro diagnóstico: processo ativo, dependência indisponível
 
@@ -298,8 +309,12 @@ uma versão comercial publicada. O README descreve o escopo demonstrativo.
 
 ## Segurança, limites e evolução
 
-- **Não exponha a porta na internet** sem autenticação, TLS, limitação de taxa e
-  proteção de rede. A configuração padrão é loopback.
+- **Não exponha a porta na internet**. O bind aceita somente loopback;
+  a validação de Host/porta reduz a exposição dos diagnósticos em requisições
+  de autoridade não local. Não é autenticação: processos locais ainda podem
+  acessar o serviço, e proxies/túneis podem contornar a fronteira de rede.
+  Faltam autenticação, TLS, limitação de taxa e isolamento operacional.
+  O servidor também não limita a quantidade de threads concorrentes.
 - Não armazene segredos ou dados pessoais em labels, mensagens ou incidentes.
 - Os armazenamentos são locais, limitados e voláteis; reiniciar perde o estado.
 - Health checks são síncronos; callbacks lentos podem atrasar a resposta.
