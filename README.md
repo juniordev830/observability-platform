@@ -175,7 +175,9 @@ finitos. Séries têm limite configurável para impedir crescimento ilimitado.
 Histogramas geram buckets cumulativos, soma e contagem. A exportação conserva
 a precisão de ida e volta dos números e não arredonda fronteiras distintas
 para um mesmo rótulo `le`. Operações são protegidas
-por RLock; snapshots são cópias independentes.
+por RLock; snapshots são cópias independentes. A leitura ordena e agrupa
+as séries uma só vez por relatório, inclusive em registros com muitas
+famílias, preservando a ordenação e as famílias sem amostras.
 Acúmulos que excedam a faixa de números finitos são rejeitados com `MetricError`
 antes de alterar o valor anterior. Em histogramas, a rejeição também preserva
 a contagem e os buckets; inteiros grandes demais recebem o mesmo erro de domínio.
