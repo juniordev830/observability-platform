@@ -50,3 +50,19 @@ class EventPaginationTests(unittest.TestCase):
         for index in range(5):
             events.append('job', str(index))
         self.assertEqual([item['sequence'] for item in events.list(limit=2)], [3, 4])
+
+    def test_metadata_page_does_not_modify_retained_events(self):
+        events = EventLog(capacity=2)
+        events.append("job", "Synthetic old")
+        expected = events.append("job", "Synthetic kept", {"field": "value"})
+        events.append("job", "Synthetic last")
+        with patch.object(Event, "to_dict", side_effect=AssertionError("payload copied")):
+            page = events.list(metadata_only=True, limit=1)
+            self.assertEqual(page, [{"sequence": expected.sequence, "timestamp": expected.timestamp,
+                                     "category": "job"}])
+            self.assertEqual(events.list(after=3, metadata_only=True), [])
+        page[0]["category"] = "changed"
+        self.assertEqual(events.list(limit=1), [expected.to_dict()])
+        for invalid in ("true", 1, None):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                events.list(metadata_only=invalid)

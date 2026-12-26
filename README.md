@@ -21,7 +21,7 @@ flowchart TD
     A("HTTP loopback · Host local<br/>até 32 conexões ativas · server.py")
     B("Métricas e eventos em memória<br/>telemetry.py")
     C("Saúde, SLO e incidentes<br/>monitoring.py")
-    D("Respostas HTTP<br/>server.py")
+    D("Respostas HTTP · projeção de metadados<br/>server.py")
     %% import-map:start
     A -->|"importa"| C
     A -->|"importa"| B
@@ -133,7 +133,12 @@ Se esse único check for registrado com `required=False`, os três códigos ser�
 | GET/HEAD /incidents | 200 ou 400, JSON | Incidentes locais; filtros opcionais `state` e `severity` |
 | GET/HEAD /events | 200, JSON | Eventos auditáveis com paginação |
 
-A rota /events aceita category, after (cursor de sequência) e limit (1 a 500).
+A rota /events aceita category, after (cursor de sequência), limit (1 a 500)
+e metadata_only (true ou false, padrão false).
+Use `/events?metadata_only=true&limit=20` para consultar apenas sequência,
+timestamp e categoria, sem mensagem nem atributos, após filtros e paginação.
+Categoria e horário ainda podem revelar contexto; a opção não autentica a
+consulta nem anonimiza o conteúdo original em memória.
 A categoria segue a mesma sintaxe do registro de eventos: até 64 caracteres,
 começando com letra minúscula. Uma categoria inválida retorna 400; uma válida
 sem correspondências retorna a lista vazia.

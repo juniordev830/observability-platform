@@ -407,7 +407,9 @@ class EventLog:
                          event.message, dict(event.attributes))
 
     def list(self, *, category: str | None = None, after: int = 0,
-             limit: int | None = None) -> list[dict]:
+             limit: int | None = None, metadata_only: bool = False) -> list[dict]:
+        if type(metadata_only) is not bool:
+            raise ValueError("metadata_only must be boolean")
         if not isinstance(after, int) or isinstance(after, bool) or after < 0:
             raise ValueError("after must be nonnegative")
         if limit is None:
@@ -422,6 +424,9 @@ class EventLog:
                 page.append(event)
                 if len(page) == limit:
                     break
+        if metadata_only:
+            return [{"sequence": event.sequence, "timestamp": event.timestamp,
+                     "category": event.category} for event in page]
         return [event.to_dict() for event in page]
 
     def count(self) -> int:
