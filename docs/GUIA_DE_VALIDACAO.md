@@ -66,3 +66,43 @@ verificam a recuperação de GET /health. Outra regressão envia cabeçalho
 incompleto a um socket local com timeout reduzido e confirma fechamento
 e recuperação. Os defaults são 32 conexões em processamento e 5 segundos
 de inatividade no socket; não são limites de duração de callbacks nem SLA.
+
+
+## Benchmark de registro com muitas famílias (26/12/2026)
+
+Python 3.12.16, Linux x86_64, medições locais sem HTTP, uma série gauge
+fictícia por família, um aquecimento e mediana de sete chamadas de cada
+método (milissegundos). Mesmo cenário antes/depois do agrupamento:
+
+| Famílias | snapshot antes | snapshot depois | render antes | render depois |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 0,014 | 0,007 | 0,017 | 0,010 |
+| 100 | 0,816 | 0,058 | 0,825 | 0,084 |
+| 1.000 | 74,237 | 0,800 | 75,342 | 0,957 |
+
+O registro ordenava e examinava todas as séries uma vez por família;
+agora agrupa uma única vez por leitura. A regressão automatizada confere
+uma única passagem, ordenação dos resultados e famílias sem amostras;
+não depende de limites temporais. A medição não é SLA nem simulação de
+carga concorrente. Para reproduzir cada tamanho:
+
+```python
+from statistics import median
+from time import perf_counter
+from telemetry import MetricRegistry
+
+for size in (10, 100, 1000):
+    registry = MetricRegistry()
+    for i in range(size):
+        name = f"metric_{i:04d}"
+        registry.register_gauge(name, "Synthetic")
+        registry.set_gauge(name, i)
+    for method in (registry.snapshot, registry.render):
+        method()
+        times = []
+        for _ in range(7):
+            start = perf_counter()
+            method()
+            times.append((perf_counter() - start) * 1000)
+        print(size, method.__name__, median(times))
+```

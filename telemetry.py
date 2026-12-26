@@ -212,14 +212,20 @@ class MetricRegistry:
                     if key[0] == name:
                         del self._values[key]
 
+    def _ordered_series(self):
+        """Group lexicographically ordered series once; caller holds the lock."""
+        grouped = {}
+        for (name, labels), data in sorted(self._values.items()):
+            grouped.setdefault(name, []).append((labels, data))
+        return grouped
+
     def snapshot(self) -> dict:
         with self._lock:
             output = {}
+            grouped = self._ordered_series()
             for name, definition in sorted(self._definitions.items()):
                 series = []
-                for (series_name, values), data in sorted(self._values.items()):
-                    if series_name != name:
-                        continue
+                for values, data in grouped.get(name, ()):
                     record = {"labels": dict(zip(definition.labels, values))}
                     if definition.kind == "histogram":
                         record.update(count=data["count"], sum=data["sum"],
@@ -233,12 +239,11 @@ class MetricRegistry:
     def render(self) -> str:
         with self._lock:
             lines: list[str] = []
+            grouped = self._ordered_series()
             for name, definition in sorted(self._definitions.items()):
                 description = definition.help.replace("\\", "\\\\").replace("\n", "\\n")
                 lines.extend((f"# HELP {name} {description}", f"# TYPE {name} {definition.kind}"))
-                for (series_name, values), data in sorted(self._values.items()):
-                    if series_name != name:
-                        continue
+                for values, data in grouped.get(name, ()):
                     labels = dict(zip(definition.labels, values))
                     if definition.kind != "histogram":
                         lines.append(f"{name}{_render_labels(labels)} {_format_number(data)}")

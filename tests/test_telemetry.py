@@ -93,6 +93,41 @@ class MetricRegistryTests(unittest.TestCase):
         self.assertIn("# TYPE queue_depth gauge", rendered)
         self.assertNotIn("requests_total{", rendered)
 
+    def test_snapshot_and_render_scan_series_once_and_preserve_order(self):
+        class CountingSeries(dict):
+            scans = 0
+
+            def items(self):
+                self.scans += 1
+                return super().items()
+
+        registry = MetricRegistry(max_series=10)
+        registry.register_gauge("z_empty", "Empty")
+        registry.register_counter("b_count", "Count", ("route",))
+        registry.register_gauge("a_queue", "Queue")
+        registry.increment("b_count", 2, {"route": "/z"})
+        registry.set_gauge("a_queue", -1)
+        registry.increment("b_count", 3, {"route": "/a"})
+        series = CountingSeries(registry._values)
+        registry._values = series
+
+        snapshot = registry.snapshot()
+        self.assertEqual(series.scans, 1)
+        self.assertEqual(list(snapshot), ["a_queue", "b_count", "z_empty"])
+        self.assertEqual(snapshot["b_count"]["series"], [
+            {"labels": {"route": "/a"}, "value": 3},
+            {"labels": {"route": "/z"}, "value": 2},
+        ])
+        self.assertEqual(snapshot["z_empty"]["series"], [])
+        series.scans = 0
+        self.assertEqual(registry.render(), (
+            '# HELP a_queue Queue\n# TYPE a_queue gauge\na_queue -1\n'
+            '# HELP b_count Count\n# TYPE b_count counter\n'
+            'b_count{route="/a"} 3\nb_count{route="/z"} 2\n'
+            '# HELP z_empty Empty\n# TYPE z_empty gauge\n'
+        ))
+        self.assertEqual(series.scans, 1)
+
     def test_counter_increments_and_renders(self):
         self.registry.increment("requests_total", labels={"route": "/ok"})
         self.registry.increment("requests_total", 2, labels={"route": "/ok"})
