@@ -161,10 +161,10 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 return 200, "application/json", self._json(items)
             if path == "/events":
                 try:
-                    parameters = _parse_query(query, max_fields=3)
+                    parameters = _parse_query(query, max_fields=4)
                 except ValueError:
                     return 400, "application/json", self._json({"error": "invalid query"})
-                allowed = {"category", "after", "limit"}
+                allowed = {"category", "after", "limit", "metadata_only"}
                 if set(parameters) - allowed or any(len(values) != 1 for values in parameters.values()):
                     return 400, "application/json", self._json({"error": "invalid query"})
                 category = parameters.get("category", [None])[0]
@@ -173,10 +173,14 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                         validate_event_category(category)
                     except ValueError:
                         return 400, "application/json", self._json({"error": "invalid event category"})
+                metadata = parameters.get("metadata_only", ["false"])[0]
+                if metadata not in ("true", "false"):
+                    return 400, "application/json", self._json({"error": "invalid metadata flag"})
                 try:
                     after = int(parameters.get("after", ["0"])[0])
                     limit = int(parameters.get("limit", ["100"])[0])
-                    items = events.list(category=category, after=after, limit=limit)
+                    items = events.list(category=category, after=after, limit=limit,
+                                        metadata_only=metadata == "true")
                 except (ValueError, TypeError):
                     return 400, "application/json", self._json({"error": "invalid pagination"})
                 return 200, "application/json", self._json(items)

@@ -179,6 +179,30 @@ class DiagnosticsHttpTests(unittest.TestCase):
             _, data = read_json(base + "/events?category=deploy&after=1&limit=2")
             self.assertEqual([item["message"] for item in data], ["Third"])
 
+    def test_event_metadata_only_omits_payload_after_filter_and_limit(self):
+        with running_server() as (server, base):
+            events = server.observability["events"]
+            events.append("deploy", "First private fixture", {"private": "value"})
+            events.append("incident", "Other private fixture")
+            expected = events.append("deploy", "Last private fixture", {"secret": "sample"})
+            events.append("deploy", "Another private fixture")
+            path = "/events?category=deploy&after=1&limit=1&metadata_only=true"
+            with patch("telemetry.Event.to_dict", side_effect=AssertionError("payload copied")):
+                response, data = read_json(base + path)
+                self.assertEqual(response.status, 200)
+                self.assertEqual(data, [{"sequence": expected.sequence, "timestamp": expected.timestamp,
+                                         "category": "deploy"}])
+                with urlopen(Request(base + path, method="HEAD"), timeout=3) as head:
+                    self.assertEqual(head.headers["Content-Length"], response.headers["Content-Length"])
+                    self.assertEqual(head.read(), b"")
+            _, full = read_json(base + "/events?category=deploy&after=1&limit=1&metadata_only=false")
+            self.assertEqual(full, [expected.to_dict()])
+            for query in ("metadata_only=", "metadata_only=1", "metadata_only=True",
+                          "metadata_only=true&metadata_only=false"):
+                with self.subTest(query=query), self.assertRaises(HTTPError) as error:
+                    read_json(base + "/events?" + query)
+                self.assertEqual(error.exception.code, 400)
+
     def test_invalid_event_query_returns_400(self):
         with running_server() as (_, base):
             for query in ("limit=0", "after=-1", "limit=notanumber", "unknown=1",
