@@ -12,6 +12,8 @@ from threading import RLock
 from time import monotonic, time
 from typing import Callable, Mapping
 
+from telemetry import valid_unicode
+
 
 @dataclass(frozen=True)
 class CheckResult:
@@ -58,7 +60,8 @@ class HealthRegistry:
 
     def register(self, name: str, check: Callable, *, required: bool = True) -> None:
         if (not isinstance(name, str) or not name.strip() or len(name) > 80
-                or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)
+                or not valid_unicode(name)):
             raise ValueError("invalid health check name")
         if not callable(check):
             raise TypeError("health check must be callable")
@@ -90,6 +93,8 @@ class HealthRegistry:
                 elif (isinstance(raw, tuple) and len(raw) == 2
                       and isinstance(raw[0], bool) and isinstance(raw[1], str)):
                     healthy, detail = raw
+                    if not valid_unicode(detail[:200]):
+                        healthy, detail = False, "invalid check response"
                 else:
                     healthy, detail = False, "invalid check response"
             except Exception as error:
@@ -185,7 +190,7 @@ class AlertRule:
     severity: str = "warning"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not self.name or len(self.name) > 100:
+        if not isinstance(self.name, str) or not self.name or len(self.name) > 100 or not valid_unicode(self.name):
             raise ValueError("invalid alert name")
         if self.operator not in {">", ">=", "<", "<=", "==", "!="}:
             raise ValueError("invalid alert operator")
@@ -372,7 +377,7 @@ class IncidentStore:
         self._lock = RLock()
 
     def create(self, title: str, severity: str = "warning") -> dict:
-        if not isinstance(title, str) or not title.strip() or len(title) > 200:
+        if not isinstance(title, str) or not title.strip() or len(title) > 200 or not valid_unicode(title):
             raise ValueError("invalid incident title")
         if severity not in {"info", "warning", "critical"}:
             raise ValueError("invalid incident severity")
@@ -417,7 +422,7 @@ class IncidentStore:
 
     @staticmethod
     def _append_note(incident: Incident, note: str) -> None:
-        if not isinstance(note, str) or not note.strip() or len(note) > 500:
+        if not isinstance(note, str) or not note.strip() or len(note) > 500 or not valid_unicode(note):
             raise ValueError("invalid incident note")
         if len(incident.notes) >= 100:
             raise RuntimeError("incident note limit reached")

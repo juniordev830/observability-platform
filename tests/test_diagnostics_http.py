@@ -35,6 +35,51 @@ def read_json(url, method="GET"):
 
 class DiagnosticsHttpTests(unittest.TestCase):
 
+    def test_invalid_unicode_cannot_poison_diagnostics(self):
+        health = HealthRegistry()
+        with running_server(health_checks=health) as (server, base):
+            stores = server.observability
+            metrics = stores["metrics"]
+            metrics.register_counter("synthetic_total", "Métrica 🚲", ("fixture",))
+            events = stores["events"]
+            incidents = stores["incidents"]
+            before = metrics.snapshot()
+            with self.assertRaises(ValueError):
+                metrics.register_counter("invalid_total", "bad\ud800")
+            with self.assertRaises(ValueError):
+                metrics.increment("synthetic_total", labels={"fixture": "bad\udfff"})
+            self.assertEqual(metrics.snapshot(), before)
+            for message, attributes in (
+                ("bad\ud800", {}), ("fixture", {"bad\ud800": "value"}),
+                ("fixture", {"key": "bad\udfff"}),
+            ):
+                with self.assertRaises(ValueError):
+                    events.append("demo", message, attributes)
+            self.assertEqual(events.count(), 0)
+            self.assertEqual(events.append("demo", "Válido 🚲", {"key": "ação"}).sequence, 1)
+            with self.assertRaises(ValueError):
+                incidents.create("bad\ud800")
+            item = incidents.create("Válido 🚲")
+            self.assertEqual(item["id"], 1)
+            with self.assertRaises(ValueError):
+                incidents.resolve(item["id"], note="bad\udfff")
+            self.assertEqual(incidents.get(item["id"]), item)
+            with self.assertRaises(ValueError):
+                stores["alerts"].register(AlertRule("bad\ud800", 1))
+            with self.assertRaises(ValueError):
+                health.register("bad\ud800", lambda: True)
+            health.register("fixture", lambda: (True, "bad\ud800"))
+            metrics.increment("synthetic_total", labels={"fixture": "ação 🚲"})
+            with urlopen(base + "/metrics", timeout=3) as response:
+                self.assertIn("ação 🚲", response.read().decode("utf-8"))
+            for endpoint in ("/summary", "/alerts", "/events", "/incidents"):
+                self.assertEqual(read_json(base + endpoint)[0].status, 200)
+            with self.assertRaises(HTTPError) as error:
+                read_json(base + "/health/details")
+            self.assertEqual(error.exception.code, 503)
+            details = json.loads(error.exception.read())
+            self.assertEqual(details["checks"][0]["detail"], "invalid check response")
+
     def test_nonlocal_bind_is_rejected_before_socket_creation(self):
         for host in ("0.0.0.0", "", "::", "192.0.2.1", "example.invalid"):
             with self.subTest(host=host), patch("server._LocalHTTPServer") as constructor:

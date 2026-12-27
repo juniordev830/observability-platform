@@ -19,10 +19,11 @@ API e registradores locais, sem coletor externo.
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
     A("HTTP loopback · Host local<br/>até 32 conexões ativas · server.py")
-    B("Métricas e eventos em memória<br/>telemetry.py")
+    B("Métricas e eventos · Unicode válido<br/>telemetry.py")
     C("Saúde, SLO e incidentes<br/>monitoring.py")
     D("Respostas HTTP · projeção de metadados<br/>server.py")
     %% import-map:start
+    C -->|"importa"| B
     A -->|"importa"| C
     A -->|"importa"| B
     %% import-map:end
@@ -176,7 +177,12 @@ print(registry.snapshot())
 ~~~
 
 O registro exige nomes Prometheus válidos, conjuntos de labels exatos e valores
-finitos. Séries têm limite configurável para impedir crescimento ilimitado.
+finitos. Textos com substitutos UTF-16 isolados são rejeitados antes de alterar
+métricas, eventos, alertas, incidentes ou nomes de verificações de saúde, preservando
+acentos e emojis válidos. Se o detalhe publicado por um callback de saúde contiver
+Unicode inválido, a verificação falha com uma mensagem genérica. Isso evita que
+um registro inválido impeça a exportação UTF-8 dos diagnósticos. Séries têm limite
+configurável para impedir crescimento ilimitado.
 Histogramas geram buckets cumulativos, soma e contagem. A exportação conserva
 a precisão de ida e volta dos números e não arredonda fronteiras distintas
 para um mesmo rótulo `le`. Operações são protegidas
