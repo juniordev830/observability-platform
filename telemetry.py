@@ -31,6 +31,11 @@ def validate_name(name: str, *, label: bool = False) -> str:
     return name
 
 
+def valid_unicode(value: str) -> bool:
+    """Reject surrogate code points that cannot be serialized as UTF-8."""
+    return not any(0xD800 <= ord(char) <= 0xDFFF for char in value)
+
+
 def escape_label(value: str) -> str:
     return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
@@ -69,8 +74,8 @@ class MetricDefinition:
         validate_name(self.name)
         if self.kind not in {"counter", "gauge", "histogram"}:
             raise MetricError("unknown metric kind")
-        if not isinstance(self.help, str) or not self.help.strip():
-            raise MetricError("metric help must be nonempty")
+        if not isinstance(self.help, str) or not self.help.strip() or not valid_unicode(self.help):
+            raise MetricError("metric help must be nonempty valid Unicode")
         if len(set(self.labels)) != len(self.labels):
             raise MetricError("duplicate label names")
         for label in self.labels:
@@ -140,6 +145,8 @@ class MetricRegistry:
             raise MetricError("label values must be strings")
         if any(len(value) > 200 for value in values):
             raise MetricError("label value too long")
+        if any(not valid_unicode(value) for value in values):
+            raise MetricError("label values must be valid Unicode")
         return definition, (name, values)
 
     def _series(self, key: tuple[str, tuple[str, ...]], definition: MetricDefinition):
@@ -390,12 +397,13 @@ class EventLog:
     def append(self, category: str, message: str,
                attributes: Mapping[str, str] | None = None) -> Event:
         validate_event_category(category)
-        if not isinstance(message, str) or not message.strip() or len(message) > 500:
+        if not isinstance(message, str) or not message.strip() or len(message) > 500 or not valid_unicode(message):
             raise ValueError("invalid event message")
         attributes = {} if attributes is None else attributes
         if not isinstance(attributes, Mapping) or len(attributes) > 16:
             raise ValueError("invalid event attributes")
         if any(not isinstance(k, str) or not isinstance(v, str) or len(k) > 64 or len(v) > 200
+               or not valid_unicode(k) or not valid_unicode(v)
                for k, v in attributes.items()):
             raise ValueError("event attributes must be bounded strings")
         with self._lock:
