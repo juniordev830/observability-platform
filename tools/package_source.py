@@ -1,5 +1,8 @@
 """Build the source-only reproducible local demo bundle (not a release upload)."""
 import argparse
+import os
+import stat
+import tempfile
 from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
@@ -17,6 +20,7 @@ FILES = (
     "tests/test_architecture_map.py",
     "tests/test_diagnostics_http.py",
     "tests/test_event_pagination.py",
+    "tests/test_event_counts_http.py",
     "tests/test_event_query_bounds.py",
     "tests/test_event_retention_summary.py",
     "tests/test_metric_overflow.py",
@@ -36,24 +40,69 @@ FILES = (
 VERSION = "0.1.0"
 
 
+MAX_SOURCE_BYTES = 2_000_000
+
+
+def identity(info: os.stat_result) -> tuple:
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def source_identity(path: Path) -> tuple:
+    info = path.lstat()
+    if path.resolve() != path or not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"expected a regular source file: {path.name}")
+    if info.st_size > MAX_SOURCE_BYTES:
+        raise ValueError(f"source exceeds size limit: {path.name}")
+    return identity(info)
+
+
 def build(output: Path) -> None:
-    # Collect before creating any output, so a missing input leaves no ZIP.
     assets = []
     for name in sorted(FILES):
         path = ROOT / name
-        if not path.is_file() or path.resolve() != path:
-            raise ValueError(f"expected a regular source file: {name}")
-        assets.append((name, path.read_bytes()))
-    if (ROOT / "VERSION").read_text(encoding="utf-8").strip() != VERSION:
+        before = source_identity(path)
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "rb") as source:
+            if identity(os.fstat(source.fileno())) != before:
+                raise ValueError(f"source changed: {name}")
+            content = source.read(MAX_SOURCE_BYTES + 1)
+            if len(content) > MAX_SOURCE_BYTES or identity(os.fstat(source.fileno())) != before:
+                raise ValueError(f"source changed or exceeds size limit: {name}")
+        if source_identity(path) != before:
+            raise ValueError(f"source changed: {name}")
+        assets.append((name, content, before))
+
+    def confirm_sources() -> None:
+        for name, _, expected in assets:
+            if source_identity(ROOT / name) != expected:
+                raise ValueError(f"source changed: {name}")
+
+    version = next(content for name, content, _ in assets if name == "VERSION")
+    if version.decode("utf-8").strip() != VERSION:
         raise ValueError("VERSION differs from bundle version")
-    # Exclusive creation avoids replacing prior artifacts or following a symlink.
+    confirm_sources()
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, mode="x", compression=ZIP_STORED) as archive:
-        for name, content in assets:
-            member = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            member.create_system = 3
-            member.external_attr = 0o100644 << 16
-            archive.writestr(member, content)
+    fd, temporary = tempfile.mkstemp(prefix=".obs-package-", suffix=".zip", dir=output.parent)
+    staged = Path(temporary)
+    try:
+        with os.fdopen(fd, "w+b") as stream:
+            with ZipFile(stream, mode="w", compression=ZIP_STORED) as archive:
+                for name, content, _ in assets:
+                    member = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                    member.create_system = 3
+                    member.external_attr = 0o100644 << 16
+                    archive.writestr(member, content)
+            stream.flush()
+            os.fsync(stream.fileno())
+            with ZipFile(stream) as archive:
+                if archive.namelist() != sorted(FILES) or archive.testzip() is not None:
+                    raise ValueError("invalid staged ZIP")
+        confirm_sources()
+        # Publish a complete ZIP only; link refuses existing destinations.
+        os.link(staged, output)
+    finally:
+        staged.unlink()
 
 
 def main() -> None:

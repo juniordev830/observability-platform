@@ -80,6 +80,51 @@ class DiagnosticsHttpTests(unittest.TestCase):
             details = json.loads(error.exception.read())
             self.assertEqual(details["checks"][0]["detail"], "invalid check response")
 
+    def test_invalid_event_and_incident_timestamps_preserve_state(self):
+        with running_server() as (server, base):
+            events = server.observability["events"]
+            incidents = server.observability["incidents"]
+            events.clock = incidents.clock = lambda: 1000
+            events.append("demo", "Synthetic first")
+            first = incidents.create("Synthetic first")
+            before_events = events.list()
+            for invalid in (float("nan"), float("inf"), float("-inf"), True,
+                            "1000", 10 ** 1000):
+                with self.subTest(invalid=type(invalid).__name__):
+                    events.clock = incidents.clock = lambda: invalid
+                    with self.assertRaises(ValueError):
+                        events.append("demo", "Invalid fixture")
+                    with self.assertRaises(ValueError):
+                        incidents.create("Invalid fixture")
+                    with self.assertRaises(ValueError):
+                        incidents.acknowledge(first["id"])
+                    with self.assertRaises(ValueError):
+                        incidents.resolve(first["id"], "Synthetic note")
+                    self.assertEqual(events.list(), before_events)
+                    self.assertEqual(incidents.list(), [first])
+            def failed_clock():
+                raise RuntimeError("synthetic clock failure")
+            events.clock = incidents.clock = failed_clock
+            for operation in (lambda: events.append("demo", "Fixture"),
+                              lambda: incidents.create("Fixture"),
+                              lambda: incidents.acknowledge(first["id"]),
+                              lambda: incidents.resolve(first["id"], "Fixture")):
+                with self.assertRaises(RuntimeError):
+                    operation()
+            self.assertEqual(events.list(), before_events)
+            self.assertEqual(incidents.list(), [first])
+            events.clock = incidents.clock = lambda: 1001.5
+            self.assertEqual(events.append("demo", "Synthetic second").sequence, 2)
+            self.assertEqual(incidents.create("Synthetic second")["id"], 2)
+            self.assertEqual(incidents.acknowledge(first["id"])["acknowledged_at"], 1001.5)
+            self.assertEqual(incidents.resolve(first["id"], "Synthetic note")["resolved_at"], 1001.5)
+            def reject_constant(value):
+                self.fail("Nonstandard JSON constant: " + value)
+            for endpoint in ("/events", "/events?metadata_only=true", "/incidents"):
+                with urlopen(base + endpoint, timeout=3) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(len(json.loads(response.read(), parse_constant=reject_constant)), 2)
+
     def test_nonlocal_bind_is_rejected_before_socket_creation(self):
         for host in ("0.0.0.0", "", "::", "192.0.2.1", "example.invalid"):
             with self.subTest(host=host), patch("server._LocalHTTPServer") as constructor:
