@@ -54,6 +54,14 @@ def _number(value: float | int, *, nonnegative: bool = False) -> float:
     return result
 
 
+def validated_timestamp(value: float | int) -> float:
+    """Validate a clock sample before storing a JSON-visible timestamp."""
+    try:
+        return _number(value)
+    except MetricError as exc:
+        raise ValueError("clock must return a finite number") from exc
+
+
 def _format_number(value: float) -> str:
     # Distinct representable bounds must never serialize to the same label.
     # repr uses shortest round-trip precision; keep integral labels unchanged.
@@ -382,6 +390,14 @@ def validate_event_category(category: str) -> None:
         raise ValueError("invalid event category")
 
 
+def _validate_event_range(after: int, through: int | None) -> None:
+    if not isinstance(after, int) or isinstance(after, bool) or after < 0:
+        raise ValueError("after must be nonnegative")
+    if through is not None and (not isinstance(through, int) or
+                                isinstance(through, bool) or through < after):
+        raise ValueError("through must be at least after")
+
+
 class EventLog:
     """In-memory audit events with bounded retention and defensive copies."""
 
@@ -407,19 +423,22 @@ class EventLog:
                for k, v in attributes.items()):
             raise ValueError("event attributes must be bounded strings")
         with self._lock:
-            self._sequence += 1
-            event = Event(self._sequence, float(self.clock()), category,
+            timestamp = validated_timestamp(self.clock())
+            event = Event(self._sequence + 1, timestamp, category,
                           message.strip(), dict(attributes))
             self._events.append(event)
+            self._sequence = event.sequence
             return Event(event.sequence, event.timestamp, event.category,
                          event.message, dict(event.attributes))
 
     def list(self, *, category: str | None = None, after: int = 0,
-             limit: int | None = None, metadata_only: bool = False) -> list[dict]:
+             limit: int | None = None, metadata_only: bool = False,
+             through: int | None = None) -> list[dict]:
         if type(metadata_only) is not bool:
             raise ValueError("metadata_only must be boolean")
-        if not isinstance(after, int) or isinstance(after, bool) or after < 0:
-            raise ValueError("after must be nonnegative")
+        if category is not None:
+            validate_event_category(category)
+        _validate_event_range(after, through)
         if limit is None:
             limit = min(100, self.capacity)
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= self.capacity:
@@ -427,6 +446,8 @@ class EventLog:
         page: list[Event] = []
         with self._lock:
             for event in self._events:
+                if through is not None and event.sequence > through:
+                    break
                 if event.sequence <= after or (category is not None and event.category != category):
                     continue
                 page.append(event)
@@ -440,6 +461,17 @@ class EventLog:
     def count(self) -> int:
         with self._lock:
             return len(self._events)
+
+    def count_matching(self, *, category: str | None = None, after: int = 0,
+                       through: int | None = None) -> int:
+        """Count retained events without creating event representations."""
+        if category is not None:
+            validate_event_category(category)
+        _validate_event_range(after, through)
+        with self._lock:
+            return sum(event.sequence > after and (through is None or event.sequence <= through)
+                       and (category is None or event.category == category)
+                       for event in self._events)
 
     def retention(self) -> dict[str, int | None]:
         """Summarize the current sequence range without copying any event payload."""

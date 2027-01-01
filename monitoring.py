@@ -12,7 +12,7 @@ from threading import RLock
 from time import monotonic, time
 from typing import Callable, Mapping
 
-from telemetry import valid_unicode
+from telemetry import valid_unicode, validated_timestamp
 
 
 @dataclass(frozen=True)
@@ -384,7 +384,7 @@ class IncidentStore:
         with self._lock:
             if len(self._incidents) >= self.max_incidents:
                 raise RuntimeError("incident capacity reached")
-            incident = Incident(self._next_id, title.strip(), severity, float(self.clock()))
+            incident = Incident(self._next_id, title.strip(), severity, validated_timestamp(self.clock()))
             self._incidents[incident.id] = incident
             self._next_id += 1
             return incident.to_dict()
@@ -399,8 +399,9 @@ class IncidentStore:
             if incident.state == "resolved":
                 raise ValueError("cannot acknowledge resolved incident")
             if incident.state == "open":
+                acknowledged_at = validated_timestamp(self.clock())
                 incident.state = "acknowledged"
-                incident.acknowledged_at = float(self.clock())
+                incident.acknowledged_at = acknowledged_at
             return incident.to_dict()
 
     def resolve(self, incident_id: int, note: str | None = None) -> dict:
@@ -408,10 +409,11 @@ class IncidentStore:
             incident = self._incidents[incident_id]
             if incident.state == "resolved":
                 raise ValueError("incident already resolved")
+            resolved_at = validated_timestamp(self.clock())
             if note is not None:
                 self._append_note(incident, note)
             incident.state = "resolved"
-            incident.resolved_at = float(self.clock())
+            incident.resolved_at = resolved_at
             return incident.to_dict()
 
     def add_note(self, incident_id: int, note: str) -> dict:

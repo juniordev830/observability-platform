@@ -106,3 +106,39 @@ for size in (10, 100, 1000):
             times.append((perf_counter() - start) * 1000)
         print(size, method.__name__, median(times))
 ```
+
+## Integridade de timestamps
+
+A regressão HTTP usa relógios sintéticos inválidos (NaN, infinidades,
+booleano, texto, overflow e exceção) para verificar ausência de mutação
+em eventos e incidentes. Após restaurar um relógio válido, comprova IDs
+e sequências contínuos e JSON estrito em /events, /events?metadata_only=true
+e /incidents. Não valida sincronização do relógio físico.
+
+### Contagem de eventos retidos
+
+A rota GET/HEAD /events/count aceita category, after e through. O teste HTTP
+preenche 502 eventos fictícios no buffer de capacidade 500 e verifica a
+contagem após um cursor, a ausência de payload na representação e a limpeza
+do buffer. A consulta não é um total histórico; entradas descartadas pelo
+buffer não são recuperáveis. O resultado não inclui identificação de eventos.
+As regressões também comparam contagem e paginação com teto inclusivo fixo,
+excluem eventos novos acima dele, verificam limites inválidos e retenção.
+A consulta não congela a retenção e não oferece anonimização.
+
+### Integridade do pacote de fontes
+
+Os testes de pacote simulam escrita interrompida, alteração detectável de
+uma fonte durante a montagem e arquivos no limite de 2.000.000 bytes ou
+acima. Validam ausência de ZIP parcial, preservação de destino existente,
+lista, CRC e reconstrução idêntica. O diretório deve ser confiável e o
+filesystem permitir hardlinks; não é um snapshot atômico.
+
+### Consistência da consulta de eventos
+
+Verifique que /events e /events/count rejeitam os mesmos cursores malformados,
+como after=%2B0, after=0_0 ou after=%EF%BC%90 (HTTP 400). A paginação também
+rejeita essas formas em limit. after=00 é válido. Na biblioteca, list e
+count_matching rejeitam uma categoria malformada; categorias válidas sem
+correspondência retornam página vazia ou zero. Consulte os testes
+StrictEventParameterTests.

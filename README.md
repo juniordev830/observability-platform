@@ -19,9 +19,9 @@ API e registradores locais, sem coletor externo.
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
     A("HTTP loopback · Host local<br/>até 32 conexões ativas · server.py")
-    B("Métricas e eventos · Unicode válido<br/>telemetry.py")
-    C("Saúde, SLO e incidentes<br/>monitoring.py")
-    D("Respostas HTTP · projeção de metadados<br/>server.py")
+    B("Métricas e eventos · Unicode e timestamps válidos<br/>telemetry.py")
+    C("Saúde, SLO e incidentes · timestamps validados<br/>monitoring.py")
+    D("Respostas HTTP · metadados e contagens<br/>server.py")
     %% import-map:start
     C -->|"importa"| B
     A -->|"importa"| C
@@ -133,9 +133,28 @@ Se esse único check for registrado com `required=False`, os três códigos ser�
 | GET/HEAD /alerts | 200, JSON | Estado atual das regras de alerta |
 | GET/HEAD /incidents | 200 ou 400, JSON | Incidentes locais; filtros opcionais `state` e `severity` |
 | GET/HEAD /events | 200, JSON | Eventos auditáveis com paginação |
+| GET/HEAD /events/count | 200 ou 400, JSON | Contagem dos eventos retidos sem detalhes |
 
-A rota /events aceita category, after (cursor de sequência), limit (1 a 500)
-e metadata_only (true ou false, padrão false).
+Use `/events/count?category=job&after=3` para obter somente `{"count": N}`
+com categoria e cursor opcionais, sem mensagens, atributos, timestamps ou identificadores.
+A contagem não é paginada e considera apenas eventos ainda retidos; não recupera perdas
+de retenção. É uma leitura sob trava, não anonimização: grupos pequenos podem permitir
+inferências. Consultas ambíguas ou parâmetros desconhecidos retornam 400.
+
+A rota /events aceita category, after (cursor de sequência), limit (1 a 500),
+metadata_only (true ou false, padrão false) e through (teto inclusivo opcional).
+Ambas as rotas /events e /events/count aceitam through: use
+`/events/count?after=3&through=12` ou `/events?after=3&through=12&limit=20`
+para consultar somente sequências maiores que 3 e menores ou iguais a 12.
+O teto deve ser inteiro decimal não negativo e não pode ser menor que after;
+limites iguais retornam vazio/zero. Sem through, o comportamento anterior é preservado.
+Em ambas as rotas, cursores e limite (quando disponível) aceitam apenas dígitos ASCII,
+sem sinais, espaços, sublinhados ou dígitos de outros alfabetos. Zeros à esquerda
+são aceitos; os limites numéricos continuam sendo validados. A biblioteca também
+valida a categoria em list() e count_matching(), rejeitando categorias malformadas.
+Fixar o latest_sequence obtido de /summary antes da paginação impede incluir
+eventos acrescentados depois desse teto, mas não cria um snapshot: a retenção
+ou a limpeza do buffer ainda pode remover eventos durante a consulta.
 Use `/events?metadata_only=true&limit=20` para consultar apenas sequência,
 timestamp e categoria, sem mensagem nem atributos, após filtros e paginação.
 Categoria e horário ainda podem revelar contexto; a opção não autentica a
@@ -152,6 +171,10 @@ a contagem retida e as sequências mais antiga (`oldest_sequence`) e mais recent
 `null`. `events_retained` continua trazendo a mesma contagem. A faixa é um
 diagnóstico da coleta atual, não uma garantia para consultas futuras.
 Parâmetros inválidos retornam 400. Rotas desconhecidas retornam 404.
+Ao registrar eventos ou criar, reconhecer e resolver incidentes, o relógio
+injetado deve retornar um número finito (não booleano). Se falhar ou retornar
+valor inválido, a operação não consome sequências/IDs, altera estados nem
+anexa notas. Isso evita timestamps não representáveis em JSON estrito.
 As respostas têm Cache-Control: no-store e X-Content-Type-Options: nosniff.
 O método HEAD devolve os mesmos cabeçalhos, sem corpo.
 
@@ -313,6 +336,12 @@ python server.py
 O pacote contém apenas fontes, documentação e testes explicitamente listados,
 sem caches, dados coletados, executáveis ou dependências externas. Dois builds
 dos mesmos arquivos têm o mesmo conteúdo binário; o destino deve ser novo.
+Cada fonte regular tem limite de 2.000.000 bytes. O gerador confere os
+metadados das fontes antes da montagem e da publicação, verifica o ZIP
+temporário (lista e CRC), sincroniza-o e publica por hardlink exclusivo.
+Falhas de montagem não deixam um pacote parcial no destino. O checkout deve
+ser estável e confiável e o destino deve permitir hardlinks; a conferência
+não equivale a um snapshot atômico.
 Para voltar à versão anterior, use uma cópia limpa do commit correspondente
 e reinicie a instância local; o estado em memória não migra.
 

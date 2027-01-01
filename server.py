@@ -26,6 +26,19 @@ def _parse_query(query: str, max_fields: int) -> dict[str, list[str]]:
                     max_num_fields=max_fields)
 
 
+def _decimal_parameter(value: str) -> int:
+    """Use a single ASCII decimal grammar for all event cursor and limit fields."""
+    if not value.isascii() or not value.isdecimal():
+        raise ValueError("invalid decimal parameter")
+    return int(value)
+
+
+def _through_parameter(parameters: dict[str, list[str]]) -> int | None:
+    if "through" not in parameters:
+        return None
+    return _decimal_parameter(parameters["through"][0])
+
+
 class Metrics:
     """Preserves the original demo counters and uptime exposition format."""
 
@@ -159,12 +172,24 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 except ValueError:
                     return 400, "application/json", self._json({"error": "invalid incident filter"})
                 return 200, "application/json", self._json(items)
+            if path == "/events/count":
+                try:
+                    parameters = _parse_query(query, max_fields=3)
+                    if set(parameters) - {"category", "after", "through"} or any(len(values) != 1 for values in parameters.values()):
+                        raise ValueError("invalid query")
+                    category = parameters.get("category", [None])[0]
+                    after = _decimal_parameter(parameters.get("after", ["0"])[0])
+                    count = events.count_matching(category=category, after=after,
+                                                  through=_through_parameter(parameters))
+                except (ValueError, TypeError):
+                    return 400, "application/json", self._json({"error": "invalid event count query"})
+                return 200, "application/json", self._json({"count": count})
             if path == "/events":
                 try:
-                    parameters = _parse_query(query, max_fields=4)
+                    parameters = _parse_query(query, max_fields=5)
                 except ValueError:
                     return 400, "application/json", self._json({"error": "invalid query"})
-                allowed = {"category", "after", "limit", "metadata_only"}
+                allowed = {"category", "after", "limit", "metadata_only", "through"}
                 if set(parameters) - allowed or any(len(values) != 1 for values in parameters.values()):
                     return 400, "application/json", self._json({"error": "invalid query"})
                 category = parameters.get("category", [None])[0]
@@ -177,10 +202,11 @@ def new_server(host="127.0.0.1", port=9091, health_checks: HealthRegistry | None
                 if metadata not in ("true", "false"):
                     return 400, "application/json", self._json({"error": "invalid metadata flag"})
                 try:
-                    after = int(parameters.get("after", ["0"])[0])
-                    limit = int(parameters.get("limit", ["100"])[0])
+                    after = _decimal_parameter(parameters.get("after", ["0"])[0])
+                    limit = _decimal_parameter(parameters.get("limit", ["100"])[0])
                     items = events.list(category=category, after=after, limit=limit,
-                                        metadata_only=metadata == "true")
+                                        metadata_only=metadata == "true",
+                                        through=_through_parameter(parameters))
                 except (ValueError, TypeError):
                     return 400, "application/json", self._json({"error": "invalid pagination"})
                 return 200, "application/json", self._json(items)
